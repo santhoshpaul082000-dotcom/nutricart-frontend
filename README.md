@@ -1,16 +1,40 @@
-# React + Vite
+# NutriCart AI Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+React, Vite, and Tailwind CSS frontend for NutriCart AI.
 
-Currently, two official plugins are available:
+## Local development
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+```sh
+npm ci
+npm run dev
+```
 
-## React Compiler
+Set `VITE_API_BASE_URL` in `.env` to the browser-reachable backend URL. The example defaults to `http://localhost:8000` for local development. Do not put credentials or API keys in `VITE_*` variables; Vite embeds them in the browser bundle.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Tests and build
 
-## Expanding the Oxlint configuration
+```sh
+npm test
+npm run build
+```
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+The GitHub Actions workflow runs dependency installation, tests, a production build, and a basic `dist` output check.
+
+## Vercel deployment
+
+Create a Vercel project connected to this repository with:
+
+- Root directory: `.`
+- Framework preset: Vite
+- Install command: `npm ci`
+- Build command: `npm run build`
+- Output directory: `dist`
+
+Configure `VITE_API_BASE_URL` in Vercel for both Production and Preview environments with the HTTPS URL of the deployed backend. This is a public URL, not a secret. The committed Vercel rewrite supports React Router deep links.
+
+Configure the backend's `CORS_ORIGIN` to the exact frontend origin. The API client uses credentialed cookie requests and CSRF headers; do not use wildcard origins. Preview deployments must also use an origin permitted by the backend.
+
+## Related documentation
+
+The backend repository contains the shared architecture specification and decisions:
+[`docs/architecture`](https://github.com/santhoshpaul082000-dotcom/nutricart-backend/tree/main/docs/architecture).
