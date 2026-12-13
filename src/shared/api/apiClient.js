@@ -1,4 +1,4 @@
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "http://localhost:8000").replace(/\/+$/, "");
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/+$/, "");
 
 function isFormData(value) {
   return typeof FormData !== "undefined" && value instanceof FormData;
@@ -45,7 +45,8 @@ export async function apiRequest(path, { method = "GET", body, headers = {}, sig
 
   let response;
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
+    const requestPath = `${API_BASE_URL}${API_BASE_URL === "/api" && path.startsWith("/api/") ? path.slice(4) : path}`;
+    response = await fetch(requestPath, {
       method,
       headers: requestHeaders,
       body: body === undefined || isFormData(body) || typeof body === "string" ? body : JSON.stringify(body),
