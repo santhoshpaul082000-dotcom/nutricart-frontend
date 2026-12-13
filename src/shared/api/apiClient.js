@@ -1,4 +1,21 @@
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/+$/, "");
+const configuredApiBaseUrl = (import.meta.env.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
+
+function isLoopbackApiBaseUrl(value) {
+  try {
+    const url = new URL(value);
+    return ["localhost", "127.0.0.1", "::1"].includes(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
+// Production requests must use the frontend origin for host-only auth cookies.
+// The local Docker Compose build opts into its localhost API explicitly.
+const allowLoopbackApiBaseUrl = import.meta.env.VITE_ALLOW_LOOPBACK_API_BASE_URL === "true"
+  && isLoopbackApiBaseUrl(configuredApiBaseUrl);
+const API_BASE_URL = (import.meta.env.PROD && configuredApiBaseUrl && configuredApiBaseUrl !== "/api" && !allowLoopbackApiBaseUrl
+  ? "/api"
+  : configuredApiBaseUrl || "/api");
 
 function isFormData(value) {
   return typeof FormData !== "undefined" && value instanceof FormData;
