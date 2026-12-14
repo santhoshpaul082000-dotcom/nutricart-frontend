@@ -22,6 +22,7 @@ vi.mock("../../auth/api/authApi.js", () => ({
 afterEach(() => {
   cleanup();
   window.localStorage.removeItem("nutricart-ai-chat-size-v1");
+  window.localStorage.removeItem("nutricart-ai-chat-position-v1");
   vi.resetAllMocks();
 });
 
@@ -63,6 +64,25 @@ describe("AI assistant surfaces", () => {
     expect(screen.getByRole("dialog", { name: "NutriCart AI chat" }).style.height).toBe(savedHeight);
   });
 
+  it("drags the floating chat by its title bar and persists the position", async () => {
+    aiApi.getConfig.mockResolvedValue({ enabled: true, ui: { floatingWidget: true, fullPageAssistant: true }, memory: { enabled: false } });
+    renderWidget();
+    fireEvent.click(await screen.findByRole("button", { name: "Open NutriCart AI" }));
+    const header = screen.getByLabelText("Drag to move NutriCart AI");
+    const widget = screen.getByTestId("ai-assistant-widget");
+    const initialLeft = Number.parseFloat(widget.style.left);
+    const initialTop = Number.parseFloat(widget.style.top);
+    expect(header.className).toContain("cursor-grab");
+
+    fireEvent.pointerDown(header, { pointerId: 7, clientX: 200, clientY: 200 });
+    fireEvent.pointerMove(header, { pointerId: 7, clientX: 150, clientY: 160 });
+    fireEvent.pointerUp(header, { pointerId: 7 });
+
+    expect(Number.parseFloat(widget.style.left)).toBe(initialLeft - 50);
+    expect(Number.parseFloat(widget.style.top)).toBe(initialTop - 40);
+    await waitFor(() => expect(window.localStorage.getItem("nutricart-ai-chat-position-v1")).toContain('"x"'));
+  });
+
   it("renders metadata cards from the response without fabricating products", async () => {
     aiApi.getConfig.mockResolvedValue({ enabled: true, ui: { floatingWidget: true, fullPageAssistant: true }, memory: { enabled: false } });
     aiApi.chat.mockResolvedValue({
@@ -81,6 +101,46 @@ describe("AI assistant surfaces", () => {
     expect(screen.getByText("Server product")).toBeInTheDocument();
     expect(screen.getByText(/Allergens: Allergen information is unavailable and unverified\./)).toBeInTheDocument();
     expect(screen.queryByText("Suggested products")).not.toBeInTheDocument();
+  });
+
+  it("does not show snack preferences for ordinary chat or taste questions", async () => {
+    aiApi.getConfig.mockResolvedValue({ enabled: true, ui: { floatingWidget: false, fullPageAssistant: true }, memory: { enabled: false } });
+    aiApi.chat.mockResolvedValue({ response: { text: "The first one tastes sweeter.", messageType: "text" } });
+    render(<MemoryRouter><AiAssistantProvider><AiAssistantPage /></AiAssistantProvider></MemoryRouter>);
+
+    expect(await screen.findByRole("heading", { name: "AI assistant" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Snack preferences" })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Message NutriCart AI"), { target: { value: "Which one tastes better?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    expect(await screen.findByText("The first one tastes sweeter.")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Snack preferences" })).not.toBeInTheDocument();
+  });
+
+  it("shows a contextual selector once, submits its choices, and removes it for later turns", async () => {
+    aiApi.getConfig.mockResolvedValue({ enabled: true, ui: { floatingWidget: false, fullPageAssistant: true }, memory: { enabled: false } });
+    aiApi.chat
+      .mockResolvedValueOnce({ response: { text: "Choose what matters for your snack.", messageType: "preference_selector" } })
+      .mockResolvedValueOnce({ response: { text: "Here are matching snacks.", messageType: "products", metadata: { products: [] } } })
+      .mockResolvedValueOnce({ response: { text: "The oat option tastes milder.", messageType: "text" } });
+    render(<MemoryRouter><AiAssistantProvider><AiAssistantPage /></AiAssistantProvider></MemoryRouter>);
+
+    await screen.findByRole("heading", { name: "AI assistant" });
+    fireEvent.change(screen.getByLabelText("Message NutriCart AI"), { target: { value: "Recommend a few snacks." } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(await screen.findByRole("region", { name: "Snack preferences" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /High Protein/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Low Sugar/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Find matching snacks" }));
+    expect(screen.queryByRole("region", { name: "Snack preferences" })).not.toBeInTheDocument();
+    await screen.findByText("Here are matching snacks.");
+    expect(aiApi.chat).toHaveBeenNthCalledWith(2, expect.stringMatching(/Selected nutrition preferences: High Protein, Low Sugar/), null, null, { preferenceSubmission: true });
+
+    fireEvent.change(screen.getByLabelText("Message NutriCart AI"), { target: { value: "Which one tastes better?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(await screen.findByText("The oat option tastes milder.")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Snack preferences" })).not.toBeInTheDocument();
   });
 
   it("adds, updates, and removes cart items through validated chatbot actions", async () => {

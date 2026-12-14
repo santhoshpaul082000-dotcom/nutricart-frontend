@@ -31,3 +31,11 @@ export function updateNutritionProfile(nutritionProfile) {
     body: { nutritionProfile },
   });
 }
+
+export async function getContactProfile() {
+  return apiRequest("/api/auth/contact-profile");
+}
+
+export async function updateContactProfile(contactProfile) {
+  return apiRequest("/api/auth/contact-profile", { method: "PATCH", body: { contactProfile } });
+}

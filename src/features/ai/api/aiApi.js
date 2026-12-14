@@ -2,9 +2,9 @@ import { apiRequest } from "../../../shared/api/apiClient.js";
 
 export const aiApi = {
   getConfig: () => apiRequest("/api/ai/config"),
-  chat: (message, conversationId, cartAction = null) => apiRequest("/api/ai/chat", {
+  chat: (message, conversationId, cartAction = null, options = {}) => apiRequest("/api/ai/chat", {
     method: "POST",
-    body: { message, ...(conversationId ? { conversationId } : {}), ...(cartAction ? { cartAction } : {}) },
+    body: { message, ...(conversationId ? { conversationId } : {}), ...(cartAction ? { cartAction } : {}), ...(options.preferenceSubmission ? { preferenceSubmission: true } : {}) },
   }),
   listConversations: () => apiRequest("/api/ai/conversations"),
   createConversation: () => apiRequest("/api/ai/conversations", { method: "POST" }),

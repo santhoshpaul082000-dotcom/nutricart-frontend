@@ -6,8 +6,9 @@ import { useAuthState } from "../../auth/authStateContext.js";
 
 const AssistantContext = createContext(null);
 const CHAT_SIZE_KEY = "nutricart-ai-chat-size-v1";
+const CHAT_POSITION_KEY = "nutricart-ai-chat-position-v1";
 const DEFAULT_CHAT_SIZE = { width: 384, height: 544 };
-const MESSAGE_TYPES = new Set(["text", "products", "orders", "table", "bullets", "cart", "warning"]);
+const MESSAGE_TYPES = new Set(["text", "products", "orders", "table", "bullets", "cart", "warning", "preference_selector"]);
 
 function normalizedMessage(data) {
   const response = data?.response || data || {};
@@ -50,6 +51,31 @@ function loadChatSize() {
   }
 }
 
+function clampChatPosition(position, size, open, minimized) {
+  const margin = 12;
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  const wrapperWidth = open ? Math.min(width - margin * 2, Math.max(size.width, 72)) : 72;
+  const wrapperHeight = open ? (minimized ? 52 : size.height) + 68 : 56;
+  return {
+    x: Math.round(Math.min(Math.max(margin, width - wrapperWidth - margin), Math.max(margin, Number(position?.x) || 0))),
+    y: Math.round(Math.min(Math.max(margin, height - wrapperHeight - margin), Math.max(margin, Number(position?.y) || 0))),
+  };
+}
+
+function loadChatPosition() {
+  try {
+    const saved = window.localStorage.getItem(CHAT_POSITION_KEY);
+    if (saved) return JSON.parse(saved);
+  } catch {
+    // Fall back to the initial bottom-right position when storage is unavailable.
+  }
+  return {
+    x: Math.max(12, window.innerWidth - 84),
+    y: Math.max(12, window.innerHeight - 68),
+  };
+}
+
 export function AiAssistantProvider({ children }) {
   const { user } = useAuthState();
   const [config, setConfig] = useState(null);
@@ -59,7 +85,6 @@ export function AiAssistantProvider({ children }) {
   const [conversations, setConversations] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [preferences, setPreferences] = useState([]);
   const memoryEnabled = config?.memory?.enabled;
 
   useEffect(() => {
@@ -86,7 +111,6 @@ export function AiAssistantProvider({ children }) {
   const startConversation = useCallback(async () => {
     setConversationId(null);
     setMessages([{ id: `welcome-${Date.now()}`, role: "assistant", content: `Hi ${(user?.displayName || user?.name || user?.firstName || "there").split(" ")[0]}! What snacks would you like to have today?`, messageType: "text", metadata: {} }]);
-    setPreferences([]);
     setError("");
     if (!memoryEnabled) return;
     setLoading(true);
@@ -109,11 +133,6 @@ export function AiAssistantProvider({ children }) {
       const result = await aiApi.getMessages(id);
       setConversationId(id);
       const restored = (Array.isArray(result?.items) ? result.items : []).map(normalizedMessage);
-      const preferenceMessage = [...restored].reverse().find((item) => item.role === "user" && item.content.includes("Selected nutrition preferences:"));
-      if (preferenceMessage) {
-        const saved = preferenceMessage.content.match(/Selected nutrition preferences:\s*([^.;]+(?:, [^.;]+)*)/i)?.[1];
-        if (saved) setPreferences(saved.split(", ").filter((name) => SNACK_PREFERENCES.some(([label]) => label === name)));
-      } else setPreferences([]);
       setMessages(restored);
     } catch (requestError) {
       setError(requestError.message);
@@ -128,7 +147,7 @@ export function AiAssistantProvider({ children }) {
     if (conversationId === id) startConversation();
   }, [conversationId, startConversation]);
 
-  const sendMessage = useCallback(async (rawMessage, { cartAction = null } = {}) => {
+  const sendMessage = useCallback(async (rawMessage, { cartAction = null, preferenceSubmission = false } = {}) => {
     const message = rawMessage.trim();
     if (!message || loading) return;
     setError("");
@@ -139,7 +158,9 @@ export function AiAssistantProvider({ children }) {
     }]);
     setLoading(true);
     try {
-      const result = await aiApi.chat(message, conversationId, cartAction);
+      const result = preferenceSubmission
+        ? await aiApi.chat(message, conversationId, cartAction, { preferenceSubmission: true })
+        : await aiApi.chat(message, conversationId, cartAction);
       if (result?.conversationId) setConversationId(result.conversationId);
       setMessages((items) => [...items, normalizedMessage(result)]);
       if (memoryEnabled) await refreshConversations().catch(() => {});
@@ -163,14 +184,12 @@ export function AiAssistantProvider({ children }) {
     loading,
     messages,
     openConversation,
-    preferences,
-    setPreferences,
     refreshConversations,
     removeConversation,
     sendMessage,
     sendCartAction,
     startConversation,
-  }), [config, configError, conversations, conversationId, error, loading, messages, openConversation, preferences, refreshConversations, removeConversation, sendCartAction, sendMessage, startConversation]);
+  }), [config, configError, conversations, conversationId, error, loading, messages, openConversation, refreshConversations, removeConversation, sendCartAction, sendMessage, startConversation]);
 
   return <AssistantContext.Provider value={value}>{children}</AssistantContext.Provider>;
 }
@@ -350,11 +369,11 @@ function ServerCards({ metadata, onCartAction }) {
   );
 }
 
-function MessageThread({ messages, loading, onCartAction }) {
+function MessageThread({ messages, loading, onCartAction, onPreferenceSubmit }) {
   return (
     <div aria-live="polite" className="flex-1 space-y-4 overflow-y-auto p-4">
       {!messages.length && <p className="mx-auto mt-8 max-w-sm text-center text-sm text-slate-500">Ask about products, orders, or shopping with NutriCart.</p>}
-      {messages.map((message) => (
+      {messages.map((message, index) => (
         <div className={`max-w-[90%] rounded-2xl px-4 py-3 text-sm ${message.role === "user" ? "ml-auto bg-emerald-700 text-white" : "bg-slate-100 text-slate-800"}`} key={message.id}>
           {message.role !== "user" && message.messageType === "bullets" && Array.isArray(message.metadata?.bullets)
             ? <ul className="list-disc space-y-1 pl-5">{message.metadata.bullets.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}</ul>
@@ -364,6 +383,8 @@ function MessageThread({ messages, loading, onCartAction }) {
           {message.role !== "user" && <ServerCards metadata={message.metadata} onCartAction={onCartAction} />}
           {message.role !== "user" && message.metadata?.comparisonTable && message.messageType !== "table" && <StructuredTable value={message.metadata.comparisonTable} />}
           {message.role !== "user" && <NutritionProfileProposal proposal={message.metadata?.profileUpdateProposal} />}
+          {message.role !== "user" && message.messageType === "preference_selector" && index === messages.length - 1
+            && <SnackPreferencePicker loading={loading} onRecommend={onPreferenceSubmit} />}
         </div>
       ))}
       {loading && <p className="text-sm text-slate-500" role="status">NutriCart AI is thinking…</p>}
@@ -373,15 +394,27 @@ function MessageThread({ messages, loading, onCartAction }) {
 
 const SNACK_PREFERENCES = [["High Protein", "💪", "More protein per serving"], ["High Carbohydrates", "⚡", "More energy from carbohydrates"], ["Low Carbohydrates", "🌾", "Fewer carbohydrates"], ["Low Fat", "🥑", "Lower total fat"], ["Healthy Fats", "🫒", "Prioritize unsaturated fats"], ["High Fiber", "🌱", "More dietary fiber"], ["Low Sugar", "🍓", "Less total sugar"], ["Low Sodium", "🧂", "Less sodium"], ["Balanced Nutrition", "⚖️", "A balanced nutrient profile"], ["Energy Boost", "☀️", "An energizing snack"], ["Weight Management", "🥣", "A lighter snack option"]];
 
-function SnackPreferencePicker({ preferences, setPreferences, loading, onRecommend }) {
+function SnackPreferencePicker({ loading, onRecommend }) {
+  const [preferences, setPreferences] = useState([]);
   const [extra, setExtra] = useState({ taste: "", ingredients: "", restrictions: "", allergies: "", budget: "", category: "" });
   const toggle = (name) => setPreferences((items) => items.includes(name) ? items.filter((item) => item !== name) : [...items, name]);
-  return <section className="border-b border-slate-200 px-4 py-3">
+  return <section aria-label="Snack preferences" className="mt-3 border-t border-slate-200 pt-3">
     <h3 className="text-sm font-semibold">Choose snack preferences</h3>
     <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">{SNACK_PREFERENCES.map(([name, icon, description]) => <button aria-pressed={preferences.includes(name)} className={`rounded-xl border px-3 py-2 text-left text-xs font-semibold ${preferences.includes(name) ? "border-emerald-700 bg-emerald-50 text-emerald-900" : "border-slate-200 hover:border-emerald-300"}`} key={name} onClick={() => toggle(name)} type="button"><span aria-hidden="true" className="mr-1">{icon}</span>{name}<span className="mt-1 block font-normal text-slate-500">{description}</span></button>)}</div>
     <details className="mt-2"><summary className="cursor-pointer text-xs font-medium text-emerald-800">Optional preferences</summary><div className="mt-2 grid gap-2 sm:grid-cols-2">{[["taste", "Sweet or savory", "Choose sweet or savory"], ["ingredients", "Preferred ingredients", "Enter preferred ingredients"], ["restrictions", "Dietary restrictions", "Enter dietary restrictions"], ["allergies", "Food allergies", "Enter allergies"], ["budget", "Budget range", "Enter your budget range"], ["category", "Snack category", "Enter a snack category"]].map(([key, label, placeholder]) => <label className="text-xs font-medium" key={key}>{label}<input className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-2 text-sm placeholder:text-slate-400" onChange={(event) => setExtra((value) => ({ ...value, [key]: event.target.value }))} placeholder={placeholder} value={extra[key]} /></label>)}</div></details>
-    <button className="mt-3 rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50" disabled={loading || (!preferences.length && !Object.values(extra).some(Boolean))} onClick={() => onRecommend(extra)} type="button">Find matching snacks</button>
+    <button className="mt-3 rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50" disabled={loading || (!preferences.length && !Object.values(extra).some(Boolean))} onClick={() => onRecommend(preferences, extra)} type="button">Find matching snacks</button>
   </section>;
+}
+
+function selectedPreferencesFromMessages(messages) {
+  const latest = [...messages].reverse().find((message) => message.role === "user" && /Selected nutrition preferences:/i.test(message.content));
+  const selected = latest?.content.match(/Selected nutrition preferences:\s*([^\n]*)/i)?.[1] || "";
+  return selected.split(",").map((name) => name.trim()).filter((name) => SNACK_PREFERENCES.some(([label]) => label === name));
+}
+
+function recommendationRequest(preferences, extra) {
+  const extraText = Object.entries(extra).filter(([, value]) => value.trim()).map(([key, value]) => `${key}: ${value}`).join(", ");
+  return `Recommend snack products from the live NutriCart catalogue using actual verified nutrition and current stock.\nSelected nutrition preferences: ${preferences.join(", ") || "none"}\nAdditional preferences: ${extraText || "none"}. Respect saved allergies and dietary restrictions. Never invent products or nutrition; explain missing facts.`;
 }
 
 function ChatComposer({ onSend, loading }) {
@@ -407,9 +440,13 @@ export function AiAssistantWidget() {
   const [open, setOpen] = useState(false);
   const [minimized, setMinimized] = useState(false);
   const [maximized, setMaximized] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const [size, setSize] = useState(loadChatSize);
+  const [position, setPosition] = useState(loadChatPosition);
   const resizeStart = useRef(null);
+  const dragStart = useRef(null);
   const restoreSize = useRef(size);
+  const restorePosition = useRef(position);
 
   useEffect(() => {
     if (maximized) return;
@@ -421,15 +458,49 @@ export function AiAssistantWidget() {
   }, [maximized, size]);
 
   useEffect(() => {
+    try {
+      window.localStorage.setItem(CHAT_POSITION_KEY, JSON.stringify(position));
+    } catch {
+      return;
+    }
+  }, [position]);
+
+  useEffect(() => {
     function fitToViewport() {
       const bounds = viewportBounds();
       setSize((current) => maximized
         ? { width: bounds.maxWidth, height: bounds.maxHeight }
         : clampChatSize(current));
+      setPosition((current) => clampChatPosition(current, size, open, minimized));
     }
     window.addEventListener("resize", fitToViewport);
     return () => window.removeEventListener("resize", fitToViewport);
-  }, [maximized]);
+  }, [maximized, open, minimized, size]);
+
+  useEffect(() => {
+    setPosition((current) => maximized ? { x: 12, y: 12 } : clampChatPosition(current, size, open, minimized));
+  }, [maximized, open, minimized, size]);
+
+  function beginDrag(event) {
+    if (maximized || event.target.closest("button")) return;
+    event.preventDefault();
+    dragStart.current = { pointerId: event.pointerId, pointerX: event.clientX, pointerY: event.clientY, x: position.x, y: position.y };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    setDragging(true);
+  }
+
+  function moveDrag(event) {
+    const start = dragStart.current;
+    if (!start || start.pointerId !== event.pointerId) return;
+    setPosition(clampChatPosition({ x: start.x + event.clientX - start.pointerX, y: start.y + event.clientY - start.pointerY }, size, open, minimized));
+  }
+
+  function finishDrag(event) {
+    if (dragStart.current?.pointerId === event.pointerId) {
+      dragStart.current = null;
+      setDragging(false);
+    }
+  }
 
   function beginResize(event) {
     if (maximized) return;
@@ -475,22 +546,25 @@ export function AiAssistantWidget() {
   function toggleMaximize() {
     if (maximized) {
       setSize(clampChatSize(restoreSize.current));
+      setPosition(clampChatPosition(restorePosition.current, restoreSize.current, open, minimized));
       setMaximized(false);
       return;
     }
     restoreSize.current = size;
+    restorePosition.current = position;
     const bounds = viewportBounds();
     setSize({ width: bounds.maxWidth, height: bounds.maxHeight });
+    setPosition({ x: 12, y: 12 });
     setMaximized(true);
     setMinimized(false);
   }
 
   if (!config?.enabled || config.ui?.floatingWidget !== true || location.pathname.endsWith("/assistant")) return null;
   return (
-    <div className="fixed bottom-24 right-4 z-50 sm:bottom-6 sm:right-6">
+    <div className="fixed z-50" data-testid="ai-assistant-widget" style={{ left: `${position.x}px`, top: `${position.y}px` }}>
       {open && <div aria-label="NutriCart AI chat" className="relative mb-3 flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl" role="dialog" style={{ width: `${size.width}px`, height: minimized ? "auto" : `${size.height}px`, maxWidth: "calc(100vw - 1rem)", maxHeight: "calc(100dvh - 7rem)" }}>
         {!minimized && <button aria-label="Resize chat window" className="absolute left-0 top-0 z-30 grid h-6 w-6 cursor-nwse-resize touch-none place-items-center rounded-br-lg bg-emerald-700 text-xs text-white shadow" disabled={maximized} onKeyDown={resizeByKeyboard} onPointerCancel={finishResize} onPointerDown={beginResize} onPointerMove={moveResize} onPointerUp={finishResize} title="Drag to resize" type="button">⋰</button>}
-        <div className="flex shrink-0 items-center justify-between bg-emerald-800 px-4 py-3 pl-7 text-white">
+        <div aria-label="Drag to move NutriCart AI" className={`flex shrink-0 touch-none select-none items-center justify-between bg-emerald-800 px-4 py-3 pl-7 text-white ${maximized ? "cursor-default" : dragging ? "cursor-grabbing" : "cursor-grab"}`} onPointerCancel={finishDrag} onPointerDown={beginDrag} onPointerMove={moveDrag} onPointerUp={finishDrag} title={maximized ? undefined : "Drag to move"}>
           <div><h2 className="font-bold">NutriCart AI</h2><p className="text-xs text-emerald-100">{config.memory?.enabled ? "Memory enabled" : "Memory disabled"}</p></div>
           <div className="flex items-center gap-1">
             <button aria-label={minimized ? "Restore assistant" : "Minimize assistant"} className="rounded-lg px-2 py-1 hover:bg-white/10" onClick={() => setMinimized((value) => !value)} type="button">{minimized ? "□" : "−"}</button>
@@ -513,24 +587,29 @@ export function AiAssistantWidget() {
 
 function WidgetChat() {
   const { error, loading, messages, sendMessage, sendCartAction, config } = useAssistant();
+  const onPreferenceSubmit = (preferences, extra) => sendMessage(recommendationRequest(preferences, extra), { preferenceSubmission: true });
+  const sendWithPreferences = (message) => {
+    const preferences = selectedPreferencesFromMessages(messages);
+    return sendMessage(preferences.length ? `${message}\nCurrent snack preferences (keep these during refinement): ${preferences.join(", ")}.` : message);
+  };
   return <>
     {!config?.memory?.enabled && <p className="bg-amber-50 px-4 py-2 text-xs text-amber-900">Memory is off. Previous conversations are not loaded for personalization.</p>}
-    <MessageThread loading={loading} messages={messages} onCartAction={sendCartAction} />
+    <MessageThread loading={loading} messages={messages} onCartAction={sendCartAction} onPreferenceSubmit={onPreferenceSubmit} />
     {error && <p className="px-4 pb-2 text-xs text-rose-700" role="alert">{error}</p>}
-    <ChatComposer loading={loading} onSend={sendMessage} />
+    <ChatComposer loading={loading} onSend={sendWithPreferences} />
   </>;
 }
 
 export function AiAssistantPage() {
   const {
     config, configError, conversations, conversationId, error, loading, messages,
-    openConversation, refreshConversations, removeConversation, sendMessage, sendCartAction, startConversation, preferences, setPreferences,
+    openConversation, refreshConversations, removeConversation, sendMessage, sendCartAction, startConversation,
   } = useAssistant();
-  const sendRecommendation = (extra) => {
-    const extraText = Object.entries(extra).filter(([, value]) => value.trim()).map(([key, value]) => `${key}: ${value}`).join(", ");
-    sendMessage(`Recommend snack products from the live NutriCart catalogue using actual verified nutrition and current stock. Selected nutrition preferences: ${preferences.join(", ") || "none"}. Additional preferences: ${extraText || "none"}. Respect saved allergies and dietary restrictions. Never invent products or nutrition; explain missing facts.`);
+  const sendRecommendation = (preferences, extra) => sendMessage(recommendationRequest(preferences, extra), { preferenceSubmission: true });
+  const sendWithPreferences = (message) => {
+    const preferences = selectedPreferencesFromMessages(messages);
+    return sendMessage(preferences.length ? `${message}\nCurrent snack preferences (keep these during refinement): ${preferences.join(", ")}. Respect my saved allergies.` : message);
   };
-  const sendWithPreferences = (message) => sendMessage(preferences.length ? `${message}\nCurrent snack preferences (keep these during refinement): ${preferences.join(", ")}. Respect my saved allergies.` : message);
 
   useEffect(() => {
     if (config?.memory?.enabled) refreshConversations().catch(() => {});
@@ -558,9 +637,8 @@ export function AiAssistantPage() {
       </aside>
       <section aria-label="AI conversation" className="flex min-h-[30rem] min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white">
         <header className="border-b border-slate-200 px-4 py-3"><h2 className="font-semibold text-slate-900">NutriCart AI</h2><p className="text-xs text-slate-500">{config?.memory?.enabled ? "Conversation memory is enabled" : "Memory disabled"}</p></header>
-        <MessageThread loading={loading} messages={messages} onCartAction={sendCartAction} />
+        <MessageThread loading={loading} messages={messages} onCartAction={sendCartAction} onPreferenceSubmit={sendRecommendation} />
         {error && <p className="px-4 pb-2 text-sm text-rose-700" role="alert">{error}</p>}
-        <SnackPreferencePicker loading={loading} onRecommend={sendRecommendation} preferences={preferences} setPreferences={setPreferences} />
         <ChatComposer loading={loading} onSend={sendWithPreferences} />
       </section>
     </main>

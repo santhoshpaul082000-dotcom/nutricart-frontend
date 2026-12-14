@@ -16,6 +16,7 @@ describe("AI API contract", () => {
     await aiApi.chat("Add selected product.", "conversation/1", {
       type: "add", productId: "product-1", variantId: "variant-1", quantity: 2,
     });
+    await aiApi.chat("Find matching snacks.", null, null, { preferenceSubmission: true });
     await aiApi.listConversations();
     await aiApi.createConversation();
     await aiApi.getMessages("conversation/1");
@@ -28,6 +29,7 @@ describe("AI API contract", () => {
       ["/api/ai/chat", { method: "POST", body: { message: "Add selected product.", conversationId: "conversation/1", cartAction: {
         type: "add", productId: "product-1", variantId: "variant-1", quantity: 2,
       } } }],
+      ["/api/ai/chat", { method: "POST", body: { message: "Find matching snacks.", preferenceSubmission: true } }],
       ["/api/ai/conversations"],
       ["/api/ai/conversations", { method: "POST" }],
       ["/api/ai/conversations/conversation%2F1/messages"],

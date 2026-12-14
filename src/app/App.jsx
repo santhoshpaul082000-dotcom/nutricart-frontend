@@ -11,6 +11,7 @@ import { ProductBrowsePage } from "../features/catalog/pages/ProductBrowsePage.j
 import { ProductDetailPage } from "../features/catalog/pages/ProductDetailPage.jsx";
 import { CartPage } from "../features/cart/pages/CartPage.jsx";
 import { CheckoutPage } from "../features/checkout/pages/CheckoutPage.jsx";
+import { OrderHistoryPage } from "../features/checkout/pages/OrderHistoryPage.jsx";
 import { AdminLayout } from "../shared/layouts/AdminLayout";
 import { BuyerLayout } from "../shared/layouts/BuyerLayout";
 import { SellerLayout } from "../shared/layouts/SellerLayout";
@@ -29,6 +30,7 @@ export default function App() {
         <Route path="products/:productId" element={<ProductDetailPage />} />
         <Route path="cart" element={<CartPage />} />
         <Route path="checkout" element={<CheckoutPage />} />
+        <Route path="orders" element={<OrderHistoryPage />} />
         <Route path="assistant" element={<AiAssistantPage />} />
         <Route path="settings/nutrition-preferences" element={<NutritionPreferencesPage />} />
       </Route>
