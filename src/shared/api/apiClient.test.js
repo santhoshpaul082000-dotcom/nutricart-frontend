@@ -42,6 +42,44 @@ describe("apiRequest CSRF behavior", () => {
     expect(fetchMock.mock.calls[1][1].headers.get("X-CSRF-Token")).toBe("explicit-token");
   });
 
+  it("refreshes the current cookie session once after an unauthorized protected request", async () => {
+    const apiRequest = await loadApiRequest();
+    document.cookie = "nc_csrf=csrf-token; path=/";
+    const unauthorized = () => new Response(JSON.stringify({ detail: "Authentication is required.", code: "UNAUTHORIZED" }), { status: 401 });
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(unauthorized())
+      .mockResolvedValueOnce(new Response("{}", { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ user: { id: "u1" } }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(apiRequest("/api/auth/me")).resolves.toEqual({ user: { id: "u1" } });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/auth/refresh");
+    expect(fetchMock.mock.calls[1][1].method).toBe("POST");
+    expect(fetchMock.mock.calls[1][1].headers.get("X-CSRF-Token")).toBe("csrf-token");
+    expect(fetchMock.mock.calls[2][0]).toBe("/api/auth/me");
+  });
+
+  it("uses the same-origin Vite proxy in development even when an external API URL is configured", async () => {
+    const apiRequest = await loadApiRequest({ baseUrl: "https://nutricart-backend-vercel.vercel.app" });
+    const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await apiRequest("/api/auth/me");
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/auth/me");
+    expect(fetchMock.mock.calls[0][1].credentials).toBe("include");
+  });
+
+  it.each(["POST", "PUT", "PATCH", "DELETE"])("sends the CSRF cookie in the header for %s requests", async (method) => {
+    const apiRequest = await loadApiRequest();
+    document.cookie = "nc_csrf=csrf-token; path=/";
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(new Response("{}", { status: 200 })));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await apiRequest("/api/auth/logout", { method, body: {} });
+    expect(fetchMock.mock.calls[0][1].headers.get("X-CSRF-Token")).toBe("csrf-token");
+  });
+
   it("keeps production API calls same-origin when a stale external base URL is configured", async () => {
     const apiRequest = await loadApiRequest({ baseUrl: "https://nutricart-backend-vercel.vercel.app", prod: true });
     const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 200 }));

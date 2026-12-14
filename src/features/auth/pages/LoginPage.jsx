@@ -44,6 +44,7 @@ export function LoginPage() {
             <label htmlFor="login-email" className="block text-sm font-medium text-slate-700">Email</label>
             <input
               id="login-email"
+              placeholder="Enter your email address"
               type="email"
               required
               value={email}
@@ -55,6 +56,7 @@ export function LoginPage() {
             <label htmlFor="login-password" className="block text-sm font-medium text-slate-700">Password</label>
             <input
               id="login-password"
+              placeholder="Enter your password"
               type="password"
               required
               value={password}

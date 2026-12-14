@@ -1,15 +1,20 @@
 import { apiRequest } from "../../../shared/api/apiClient.js";
+import { publishAuthEvent } from "../authEvents.js";
 
-export function login(credentials) {
-  return apiRequest("/api/auth/login", { method: "POST", body: credentials });
+export async function login(credentials) {
+  const result = await apiRequest("/api/auth/login", { method: "POST", body: credentials });
+  publishAuthEvent("LOGIN_SUCCESS");
+  return result;
 }
 
 export function register(payload) {
   return apiRequest("/api/auth/register", { method: "POST", body: payload });
 }
 
-export function logout() {
-  return apiRequest("/api/auth/logout", { method: "POST", body: {} });
+export async function logout() {
+  const result = await apiRequest("/api/auth/logout", { method: "POST", body: {} });
+  publishAuthEvent("LOGOUT_SUCCESS");
+  return result;
 }
 
 export function getMe() {

@@ -1,3 +1,5 @@
+import { publishAuthEvent } from "../../features/auth/authEvents.js";
+
 const configuredApiBaseUrl = (import.meta.env.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
 
 function isLoopbackApiBaseUrl(value) {
@@ -13,9 +15,11 @@ function isLoopbackApiBaseUrl(value) {
 // The local Docker Compose build opts into its localhost API explicitly.
 const allowLoopbackApiBaseUrl = import.meta.env.VITE_ALLOW_LOOPBACK_API_BASE_URL === "true"
   && isLoopbackApiBaseUrl(configuredApiBaseUrl);
-const API_BASE_URL = (import.meta.env.PROD && configuredApiBaseUrl && configuredApiBaseUrl !== "/api" && !allowLoopbackApiBaseUrl
-  ? "/api"
-  : configuredApiBaseUrl || "/api");
+const API_BASE_URL = import.meta.env.PROD
+  ? (configuredApiBaseUrl && configuredApiBaseUrl !== "/api" && !allowLoopbackApiBaseUrl
+    ? "/api"
+    : configuredApiBaseUrl || "/api")
+  : "/api";
 
 function isFormData(value) {
   return typeof FormData !== "undefined" && value instanceof FormData;
@@ -48,7 +52,7 @@ function readCsrfCookie() {
   }
 }
 
-export async function apiRequest(path, { method = "GET", body, headers = {}, signal } = {}) {
+async function executeRequest(path, { method = "GET", body, headers = {}, signal } = {}) {
   const requestHeaders = new Headers(headers);
   const requestId = createRequestId();
   requestHeaders.set("X-Request-ID", requestId);
@@ -101,4 +105,32 @@ export async function apiRequest(path, { method = "GET", body, headers = {}, sig
   }
 
   return data;
+}
+
+let refreshPromise;
+
+function mayRefresh(path) {
+  return !/^\/?api\/auth\/(login|register|refresh)(?:\/|$)/.test(path.replace(/^\//, ""));
+}
+
+export async function apiRequest(path, options = {}) {
+  try {
+    return await executeRequest(path, options);
+  } catch (error) {
+    if (error?.status !== 401 || !mayRefresh(path)) throw error;
+    if (!refreshPromise) {
+      refreshPromise = executeRequest("/api/auth/refresh", { method: "POST", body: {} })
+        .catch((refreshError) => {
+          if (refreshError?.status === 401) publishAuthEvent("SESSION_EXPIRED");
+          throw refreshError;
+        })
+        .finally(() => { refreshPromise = null; });
+    }
+    try {
+      await refreshPromise;
+    } catch {
+      throw error;
+    }
+    return executeRequest(path, options);
+  }
 }

@@ -86,10 +86,10 @@ function CreateBatchForm({ variants, createMutation }) {
         </select>
       </label>
       <label className="grid gap-1.5 text-sm font-medium text-slate-800">Lot code
-        <input className="rounded-lg border border-slate-300 px-3 py-2.5" maxLength={100} name="lotCode" required />
+        <input className="rounded-lg border border-slate-300 px-3 py-2.5 placeholder:text-slate-400" maxLength={100} name="lotCode" placeholder="Enter inventory lot code" required />
       </label>
       <label className="grid gap-1.5 text-sm font-medium text-slate-800">Received quantity
-        <input className="rounded-lg border border-slate-300 px-3 py-2.5" min="1" max="10000000" name="receivedQuantity" required type="number" />
+        <input className="rounded-lg border border-slate-300 px-3 py-2.5 placeholder:text-slate-400" min="1" max="10000000" name="receivedQuantity" placeholder="Enter received quantity" required type="number" />
       </label>
       <label className="grid gap-1.5 text-sm font-medium text-slate-800">Expiry date <span className="font-normal text-slate-500">(optional)</span>
         <input className="rounded-lg border border-slate-300 px-3 py-2.5" name="expiryDate" type="date" />
@@ -139,7 +139,7 @@ function UpdateBatchForm({ batch, role, updateMutation, onRefresh }) {
       </label>}
       {canManageDetails && <>
         <label className="grid gap-1.5 text-sm font-medium text-slate-800">Lot code
-          <input className="rounded-lg border border-slate-300 bg-white px-3 py-2.5" defaultValue={batch.lotCode} maxLength={100} name="lotCode" required />
+          <input className="rounded-lg border border-slate-300 bg-white px-3 py-2.5 placeholder:text-slate-400" defaultValue={batch.lotCode} maxLength={100} name="lotCode" placeholder="Enter inventory lot code" required />
         </label>
         <label className="grid gap-1.5 text-sm font-medium text-slate-800">Expiry date <span className="font-normal text-slate-500">(blank keeps current date)</span>
           <input className="rounded-lg border border-slate-300 bg-white px-3 py-2.5" defaultValue={batch.expiryDate ? new Date(batch.expiryDate).toISOString().slice(0, 10) : ""} name="expiryDate" type="date" />
@@ -153,7 +153,7 @@ function UpdateBatchForm({ batch, role, updateMutation, onRefresh }) {
         </label>
       </>}
       <label className="grid gap-1.5 text-sm font-medium text-slate-800 md:col-span-2">Reason for change
-        <textarea className="rounded-lg border border-slate-300 bg-white px-3 py-2.5" minLength={3} maxLength={500} name="reason" required rows="2" />
+        <textarea className="rounded-lg border border-slate-300 bg-white px-3 py-2.5 placeholder:text-slate-400" minLength={3} maxLength={500} name="reason" placeholder="Explain why this inventory change is needed" required rows="2" />
       </label>
       <div className="md:col-span-2">
         <p className="mb-2 text-xs text-slate-600">Reserved quantity ({batch.reservedQuantity}) is read-only. Update version: {batch.version}.</p>

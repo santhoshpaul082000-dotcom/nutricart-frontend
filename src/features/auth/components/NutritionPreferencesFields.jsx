@@ -8,7 +8,7 @@ const preferenceOptions = {
   tastePreferences: ["Sweet", "Salty", "Spicy", "Sour", "Bitter", "Chocolate", "Fruity", "Neutral", "No Preference"],
 };
 
-const fieldClass = "mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100";
+const fieldClass = "mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100";
 
 function ChoiceGroup({ legend, name, options, selected, onChange }) {
   return (
@@ -77,6 +77,7 @@ export function NutritionPreferencesFields({ value, onChange, onClear }) {
         <input
           className={`${fieldClass} max-w-36`}
           id="nutrition-age"
+          placeholder="Enter age"
           max="120"
           min="1"
           onChange={(event) => onChange({ ...value, age: event.target.value })}

@@ -48,7 +48,7 @@ function mockEmptyCart() {
   cartApi.getCart.mockResolvedValue({ items: [], currencySubtotals: {} });
 }
 
-it("warns buyers when product detail has synthetic labels", async () => {
+it("does not display demo ingredient data or demo-specific warning labels", async () => {
   catalogApi.getProduct.mockResolvedValue({
     id: "product-1",
     name: "Oat Bar",
@@ -58,9 +58,8 @@ it("warns buyers when product detail has synthetic labels", async () => {
 
   renderProductDetailPage();
 
-  expect(await screen.findByRole("note")).toHaveTextContent(
-    "DEMO DATA ONLY: ingredient and allergen labels are synthetic",
-  );
+  expect(await screen.findByText("Verified ingredient information is not available.")).toBeInTheDocument();
+  expect(screen.queryByText(/synthetic demo content|DEMO DATA ONLY|No allergy-safety claims/i)).not.toBeInTheDocument();
 });
 
 it("browses published products and adds a selected variant to the cart", async () => {
@@ -78,7 +77,7 @@ it("browses published products and adds a selected variant to the cart", async (
 
   renderBrowsePage();
   expect(await screen.findByText("Oat Bar")).toBeTruthy();
-  expect(screen.getByText("DEMO DATA ONLY")).toBeTruthy();
+  expect(screen.getByText("Unverified")).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Add to cart" }));
   await vi.waitFor(() => expect(cartApi.addItem).toHaveBeenCalledWith(
     { productId: "product-1", variantId: "variant-1", quantity: 1 },

@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { AuthSyncProvider } from "../features/auth/AuthSyncProvider.jsx";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -11,5 +12,5 @@ const queryClient = new QueryClient({
 });
 
 export function AppProviders({ children }) {
-  return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+  return <QueryClientProvider client={queryClient}><AuthSyncProvider>{children}</AuthSyncProvider></QueryClientProvider>;
 }

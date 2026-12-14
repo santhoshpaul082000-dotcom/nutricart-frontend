@@ -9,7 +9,7 @@ npm ci
 npm run dev
 ```
 
-Leave `VITE_API_BASE_URL` empty for same-origin `/api` requests. During Vite development, `/api` is proxied to `DEV_API_PROXY_TARGET` (default `http://localhost:8000`). Set `DEV_API_PROXY_TARGET=https://nutricart-backend-vercel.vercel.app` to use the deployed API locally; add `http://localhost:5173` to the backend's exact `CORS_ORIGIN` allowlist for that flow. Production builds use `/api` even if a stale external `VITE_API_BASE_URL` is configured; only the Docker Compose build explicitly opts into its local API URL. Do not put credentials or API keys in `VITE_*` variables; Vite embeds them in the browser bundle.
+The browser always calls relative `/api` URLs in Vite development. Vite proxies those requests to `DEV_API_PROXY_TARGET`, falling back to `VITE_API_BASE_URL` for existing local `.env` setups, then `http://localhost:8000`. The proxy lets JavaScript read the non-HttpOnly CSRF cookie at the frontend origin. The backend must allow the exact `http://localhost:5173` origin. Production builds use `/api` even if a stale external `VITE_API_BASE_URL` is configured; only the Docker Compose build explicitly opts into its local API URL. Do not put credentials or API keys in `VITE_*` variables; Vite embeds them in the browser bundle.
 
 ## Tests and build
 
@@ -32,7 +32,7 @@ Create a Vercel project connected to this repository with:
 
 The committed Vercel rewrite sends `/api/*` to `https://nutricart-backend-vercel.vercel.app/api/*` before the SPA fallback. Leave `VITE_API_BASE_URL` empty in Vercel. The rewrite preserves backend response cookies and forwards browser request headers, including `Cookie` and `X-CSRF-Token`; verify the deployed behavior after deployment.
 
-Configure the backend's `CORS_ORIGIN` as a comma-separated list of exact frontend origins (for example, `https://nutricart-frontend.vercel.app,https://your-preview.vercel.app`). The API client uses credentialed cookie requests and CSRF headers; do not use wildcard origins. Cookies are host-only and belong to the frontend origin through the proxy; do not set a cookie Domain. Production cookies use `SameSite=Lax` and `Secure`.
+Configure the backend's `CORS_ORIGIN` as a comma-separated list of exact frontend origins (for example, `https://nutricart-frontend.vercel.app,https://your-preview.vercel.app`). The API client uses credentialed cookie requests and CSRF headers; do not use wildcard origins. Cookies are host-only and belong to the frontend origin through the proxy; do not set a cookie Domain. Production cookies use `SameSite=None` and `Secure`.
 
 For the backend's direct origin in Docker Compose, the frontend image is built with `VITE_API_BASE_URL=http://localhost:8000`; normal Vite development uses the same-origin Vite proxy.
 

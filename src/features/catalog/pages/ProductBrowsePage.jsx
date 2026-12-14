@@ -201,9 +201,12 @@ function ProductCard({ product, category, cart, onOptimisticDelta }) {
   const cartItem = cart?.items?.find((item) => (
     item.product?.id === product.id && item.variant?.id === variant?.id
   ));
+  const labelStatuses = [product.ingredientStatus, product.allergenStatus].filter(Boolean);
   const badge = product.demoData
-    ? "DEMO DATA ONLY"
-    : product.nutrition?.verificationStatus === "verified"
+    ? "Unverified"
+    : labelStatuses.length && labelStatuses.every((status) => status === "verified")
+      ? "Labels verified"
+      : product.nutrition?.verificationStatus === "verified"
       ? "Nutrition verified"
       : category || "";
 
@@ -214,7 +217,7 @@ function ProductCard({ product, category, cart, onOptimisticDelta }) {
         <ProductImage category={category} product={product} />
       </Link>
       <div className="flex flex-1 flex-col pt-3">
-        <p className="min-h-4 truncate text-[11px] font-medium text-slate-500">{product.brand || product.seller?.companyName || "NutriCart pick"}</p>
+        <p className="min-h-4 truncate text-[11px] font-medium text-slate-500">{product.brand && product.brand !== "Unbranded" ? product.brand : "Generic food listing"}</p>
         <Link className="mt-1 line-clamp-2 min-h-11 font-semibold leading-5 text-slate-900 hover:text-emerald-800" to={`/buyer/products/${product.id}`}>{product.name}</Link>
         {formatNetQuantity(product.netQuantity) && <p className="mt-0.5 text-xs text-slate-500">{formatNetQuantity(product.netQuantity)}</p>}
         <div className="mt-auto pt-2">

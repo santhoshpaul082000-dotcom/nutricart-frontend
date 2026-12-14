@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Link, useLocation } from "react-router-dom";
 import { aiApi } from "../api/aiApi.js";
 import { NutritionProfileProposal } from "./NutritionProfileProposal.jsx";
+import { useAuthState } from "../../auth/authStateContext.js";
 
 const AssistantContext = createContext(null);
 const CHAT_SIZE_KEY = "nutricart-ai-chat-size-v1";
@@ -50,13 +51,15 @@ function loadChatSize() {
 }
 
 export function AiAssistantProvider({ children }) {
+  const { user } = useAuthState();
   const [config, setConfig] = useState(null);
   const [configError, setConfigError] = useState("");
-  const [messages, setMessages] = useState([]);
+  const [messages, setMessages] = useState(() => [{ id: "welcome", role: "assistant", content: `Hi ${(user?.displayName || user?.name || user?.firstName || "there").split(" ")[0]}! What snacks would you like to have today?`, messageType: "text", metadata: {} }]);
   const [conversationId, setConversationId] = useState(null);
   const [conversations, setConversations] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [preferences, setPreferences] = useState([]);
   const memoryEnabled = config?.memory?.enabled;
 
   useEffect(() => {
@@ -67,6 +70,14 @@ export function AiAssistantProvider({ children }) {
     return () => { active = false; };
   }, []);
 
+  useEffect(() => {
+    const userName = user?.displayName || user?.name || user?.firstName;
+    if (!userName) return;
+    setMessages((items) => items.map((item) => item.id === "welcome" || item.id.startsWith("welcome-")
+      ? { ...item, content: `Hi ${userName.split(" ")[0]}! What snacks would you like to have today?` }
+      : item));
+  }, [user]);
+
   const refreshConversations = useCallback(async () => {
     const result = await aiApi.listConversations();
     setConversations(Array.isArray(result?.items) ? result.items : []);
@@ -74,7 +85,8 @@ export function AiAssistantProvider({ children }) {
 
   const startConversation = useCallback(async () => {
     setConversationId(null);
-    setMessages([]);
+    setMessages([{ id: `welcome-${Date.now()}`, role: "assistant", content: `Hi ${(user?.displayName || user?.name || user?.firstName || "there").split(" ")[0]}! What snacks would you like to have today?`, messageType: "text", metadata: {} }]);
+    setPreferences([]);
     setError("");
     if (!memoryEnabled) return;
     setLoading(true);
@@ -88,7 +100,7 @@ export function AiAssistantProvider({ children }) {
     } finally {
       setLoading(false);
     }
-  }, [memoryEnabled, refreshConversations]);
+  }, [memoryEnabled, refreshConversations, user]);
 
   const openConversation = useCallback(async (id) => {
     setLoading(true);
@@ -96,7 +108,13 @@ export function AiAssistantProvider({ children }) {
     try {
       const result = await aiApi.getMessages(id);
       setConversationId(id);
-      setMessages((Array.isArray(result?.items) ? result.items : []).map(normalizedMessage));
+      const restored = (Array.isArray(result?.items) ? result.items : []).map(normalizedMessage);
+      const preferenceMessage = [...restored].reverse().find((item) => item.role === "user" && item.content.includes("Selected nutrition preferences:"));
+      if (preferenceMessage) {
+        const saved = preferenceMessage.content.match(/Selected nutrition preferences:\s*([^.;]+(?:, [^.;]+)*)/i)?.[1];
+        if (saved) setPreferences(saved.split(", ").filter((name) => SNACK_PREFERENCES.some(([label]) => label === name)));
+      } else setPreferences([]);
+      setMessages(restored);
     } catch (requestError) {
       setError(requestError.message);
     } finally {
@@ -145,12 +163,14 @@ export function AiAssistantProvider({ children }) {
     loading,
     messages,
     openConversation,
+    preferences,
+    setPreferences,
     refreshConversations,
     removeConversation,
     sendMessage,
     sendCartAction,
     startConversation,
-  }), [config, configError, conversations, conversationId, error, loading, messages, openConversation, refreshConversations, removeConversation, sendCartAction, sendMessage, startConversation]);
+  }), [config, configError, conversations, conversationId, error, loading, messages, openConversation, preferences, refreshConversations, removeConversation, sendCartAction, sendMessage, startConversation]);
 
   return <AssistantContext.Provider value={value}>{children}</AssistantContext.Provider>;
 }
@@ -183,34 +203,39 @@ function priceLabel(variant) {
 function nutritionHighlights(product) {
   if (product.nutrition?.verificationStatus !== "verified") return [];
   const nutrients = product.nutrition.nutrients || [];
-  return ["protein", "energy", "dietary_fiber", "total_sugars"]
-    .map((nutrient) => nutrients.find((entry) => entry.nutrient === nutrient))
+  return [["energy", "calories"], ["protein", "protein"], ["carbohydrates", "carbohydrates"], ["total_lipid", "fat"], ["dietary_fiber", "fiber"], ["total_sugars", "sugar"], ["sodium", "sodium"]]
+    .map(([nutrient, label]) => {
+      const entry = nutrients.find((row) => row.nutrient === nutrient || (nutrient === "carbohydrates" && row.nutrient === "carbohydrate_by_difference") || (nutrient === "total_lipid" && row.nutrient === "total_fat"));
+      return entry ? { ...entry, label } : null;
+    })
     .filter((entry) => entry && Number.isFinite(entry.amount))
-    .map((entry) => `${entry.nutrient.replaceAll("_", " ")} ${entry.amount} ${entry.unit}`);
+    .map((entry) => `${entry.label} ${entry.amount} ${entry.unit}`);
 }
 
 function ProductServerCard({ product, onCartAction }) {
   const variants = Array.isArray(product.variants) ? product.variants : [];
   const [variantId, setVariantId] = useState(variants[0]?.id || "");
   const [quantity, setQuantity] = useState(1);
+  const [imageError, setImageError] = useState(false);
   const variant = variants.find((entry) => entry.id === variantId) || variants[0];
   const source = imageSource(product);
   const highlights = nutritionHighlights(product);
   const allergyBlocked = ["matches", "unverified"].includes(product.allergyCompatibility);
-  const allergenText = product.allergenWarning
-    || (product.allergenStatus === "verified"
+  const allergenText = product.demoData
+    ? "Allergen information is unavailable and unverified."
+    : product.allergenWarning
+      || (product.allergenStatus === "verified"
       ? (product.allergens || []).map((entry) => `${entry.name} (${entry.status.replaceAll("_", " ")})`).join(", ") || "No allergen declaration recorded; verify the package label."
       : `Allergen information ${product.allergenStatus || "incomplete"}; this product is not verified as allergy-compatible.`);
   const stockInsufficient = variant?.availabilityStatus === "out_of_stock"
     || (Number.isInteger(variant?.availableQuantity) && quantity > variant.availableQuantity);
   return (
     <article className="rounded-xl border border-emerald-100 bg-white p-3 text-sm">
-      {source && <img alt={product.images?.find((entry) => entry.url === source)?.altText || product.name || "Product"} className="mb-3 h-32 w-full rounded-lg bg-white object-contain" loading="lazy" src={source} />}
+      <div className="mb-3 grid h-32 place-items-center overflow-hidden rounded-lg bg-emerald-50">{source && !imageError ? <img alt={product.images?.find((entry) => entry.url === source)?.altText || product.name || "Product"} className="h-full w-full rounded-lg object-contain" loading="lazy" onError={() => setImageError(true)} src={source} /> : <span aria-label={`Image unavailable for ${product.name || "product"}`} className="text-4xl" role="img">🌱</span>}</div>
       <p className="font-semibold text-slate-900">{product.name || product.title || "Catalog product"}</p>
       {product.brand && <p className="text-xs text-slate-500">{product.brand}</p>}
-      {product.demoData && <p className="mt-2 rounded bg-amber-50 px-2 py-1 text-xs font-medium text-amber-950">DEMO DATA ONLY: synthetic; not for real purchase or allergy-safety decisions.</p>}
       {product.description && <p className="mt-2 text-slate-600">{product.description}</p>}
-      <p className="mt-2 text-xs font-medium text-slate-700">Nutrition highlights: {highlights.length ? highlights.join(" · ") : "verified facts unavailable"}</p>
+      <details className="mt-2"><summary className="cursor-pointer text-xs font-medium text-slate-700">Nutrition details</summary><p className="mt-1 text-xs text-slate-700">{highlights.length ? highlights.join(" · ") : "Verified nutrition facts are unavailable."}</p></details>
       <p className={`mt-1 text-xs ${allergyBlocked || product.allergenStatus !== "verified" ? "font-medium text-amber-900" : "text-slate-600"}`}>Allergens: {allergenText}</p>
       {variants.length > 1 && <label className="mt-2 block text-xs text-slate-700">Option
         <select className="mt-1 w-full rounded border border-slate-300 p-2" onChange={(event) => setVariantId(event.target.value)} value={variant?.id || ""}>
@@ -221,7 +246,9 @@ function ProductServerCard({ product, onCartAction }) {
       <p className="text-xs text-slate-600">{variant?.availabilityStatus === "in_stock"
         ? `In stock (${variant.availableQuantity})`
         : variant?.availabilityStatus === "out_of_stock" ? "Out of stock" : "Availability not checked"}</p>
-      {onCartAction && <div className="mt-3 flex items-center gap-2">
+      <div className="mt-3 flex items-center gap-2">
+        <Link className="rounded-lg border border-emerald-200 px-3 py-2 text-center text-xs font-semibold text-emerald-800" to={`/buyer/products/${product.id}`}>View product</Link>
+      {onCartAction && <div className="flex flex-1 items-center gap-2">
         <label className="sr-only" htmlFor={`chat-quantity-${product.id}`}>Quantity to add for {product.name}</label>
         <input className="w-16 rounded border border-slate-300 px-2 py-2" id={`chat-quantity-${product.id}`} max={Math.min(100, variant?.availableQuantity || 100)} min="1" onChange={(event) => setQuantity(Math.min(100, Math.max(1, Number(event.target.value) || 1)))} type="number" value={quantity} />
         <button className="flex-1 rounded-lg bg-emerald-700 px-3 py-2 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50" disabled={!variant?.id || stockInsufficient || allergyBlocked} onClick={() => onCartAction(
@@ -229,6 +256,7 @@ function ProductServerCard({ product, onCartAction }) {
           `Add ${product.name || "this product"} to my cart.`,
         )} type="button">Add to cart</button>
       </div>}
+      </div>
     </article>
   );
 }
@@ -341,6 +369,19 @@ function MessageThread({ messages, loading, onCartAction }) {
       {loading && <p className="text-sm text-slate-500" role="status">NutriCart AI is thinking…</p>}
     </div>
   );
+}
+
+const SNACK_PREFERENCES = [["High Protein", "💪", "More protein per serving"], ["High Carbohydrates", "⚡", "More energy from carbohydrates"], ["Low Carbohydrates", "🌾", "Fewer carbohydrates"], ["Low Fat", "🥑", "Lower total fat"], ["Healthy Fats", "🫒", "Prioritize unsaturated fats"], ["High Fiber", "🌱", "More dietary fiber"], ["Low Sugar", "🍓", "Less total sugar"], ["Low Sodium", "🧂", "Less sodium"], ["Balanced Nutrition", "⚖️", "A balanced nutrient profile"], ["Energy Boost", "☀️", "An energizing snack"], ["Weight Management", "🥣", "A lighter snack option"]];
+
+function SnackPreferencePicker({ preferences, setPreferences, loading, onRecommend }) {
+  const [extra, setExtra] = useState({ taste: "", ingredients: "", restrictions: "", allergies: "", budget: "", category: "" });
+  const toggle = (name) => setPreferences((items) => items.includes(name) ? items.filter((item) => item !== name) : [...items, name]);
+  return <section className="border-b border-slate-200 px-4 py-3">
+    <h3 className="text-sm font-semibold">Choose snack preferences</h3>
+    <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">{SNACK_PREFERENCES.map(([name, icon, description]) => <button aria-pressed={preferences.includes(name)} className={`rounded-xl border px-3 py-2 text-left text-xs font-semibold ${preferences.includes(name) ? "border-emerald-700 bg-emerald-50 text-emerald-900" : "border-slate-200 hover:border-emerald-300"}`} key={name} onClick={() => toggle(name)} type="button"><span aria-hidden="true" className="mr-1">{icon}</span>{name}<span className="mt-1 block font-normal text-slate-500">{description}</span></button>)}</div>
+    <details className="mt-2"><summary className="cursor-pointer text-xs font-medium text-emerald-800">Optional preferences</summary><div className="mt-2 grid gap-2 sm:grid-cols-2">{[["taste", "Sweet or savory", "Choose sweet or savory"], ["ingredients", "Preferred ingredients", "Enter preferred ingredients"], ["restrictions", "Dietary restrictions", "Enter dietary restrictions"], ["allergies", "Food allergies", "Enter allergies"], ["budget", "Budget range", "Enter your budget range"], ["category", "Snack category", "Enter a snack category"]].map(([key, label, placeholder]) => <label className="text-xs font-medium" key={key}>{label}<input className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-2 text-sm placeholder:text-slate-400" onChange={(event) => setExtra((value) => ({ ...value, [key]: event.target.value }))} placeholder={placeholder} value={extra[key]} /></label>)}</div></details>
+    <button className="mt-3 rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50" disabled={loading || (!preferences.length && !Object.values(extra).some(Boolean))} onClick={() => onRecommend(extra)} type="button">Find matching snacks</button>
+  </section>;
 }
 
 function ChatComposer({ onSend, loading }) {
@@ -483,8 +524,13 @@ function WidgetChat() {
 export function AiAssistantPage() {
   const {
     config, configError, conversations, conversationId, error, loading, messages,
-    openConversation, refreshConversations, removeConversation, sendMessage, sendCartAction, startConversation,
+    openConversation, refreshConversations, removeConversation, sendMessage, sendCartAction, startConversation, preferences, setPreferences,
   } = useAssistant();
+  const sendRecommendation = (extra) => {
+    const extraText = Object.entries(extra).filter(([, value]) => value.trim()).map(([key, value]) => `${key}: ${value}`).join(", ");
+    sendMessage(`Recommend snack products from the live NutriCart catalogue using actual verified nutrition and current stock. Selected nutrition preferences: ${preferences.join(", ") || "none"}. Additional preferences: ${extraText || "none"}. Respect saved allergies and dietary restrictions. Never invent products or nutrition; explain missing facts.`);
+  };
+  const sendWithPreferences = (message) => sendMessage(preferences.length ? `${message}\nCurrent snack preferences (keep these during refinement): ${preferences.join(", ")}. Respect my saved allergies.` : message);
 
   useEffect(() => {
     if (config?.memory?.enabled) refreshConversations().catch(() => {});
@@ -505,7 +551,7 @@ export function AiAssistantPage() {
         <div className="mt-3 max-h-48 space-y-1 overflow-y-auto lg:max-h-none lg:flex-1">
           {config?.memory?.enabled && conversations.map((conversation) => <div className={`flex items-center gap-1 rounded-lg ${conversationId === conversation.id ? "bg-emerald-50" : "hover:bg-slate-50"}`} key={conversation.id}>
             <button className="min-w-0 flex-1 px-3 py-2 text-left text-sm" onClick={() => openConversation(conversation.id)} type="button"><span className="block truncate font-medium">{conversation.title || "Conversation"}</span><span className="text-xs text-slate-500">{conversation.updatedAt ? new Date(conversation.updatedAt).toLocaleDateString() : ""}</span></button>
-            <button aria-label={`Delete ${conversation.title || "conversation"}`} className="px-2 text-slate-400 hover:text-rose-700" onClick={() => removeConversation(conversation.id).catch(() => {})} type="button">×</button>
+            <button aria-label={`Delete ${conversation.title || "conversation"}`} className="px-2 text-slate-400 hover:text-rose-700" onClick={() => { if (window.confirm(`Delete “${conversation.title || "this conversation"}”?`)) removeConversation(conversation.id).catch(() => {}); }} type="button">×</button>
           </div>)}
           {config?.memory?.enabled && !conversations.length && <p className="px-3 py-3 text-sm text-slate-500">No saved conversations yet.</p>}
         </div>
@@ -514,7 +560,8 @@ export function AiAssistantPage() {
         <header className="border-b border-slate-200 px-4 py-3"><h2 className="font-semibold text-slate-900">NutriCart AI</h2><p className="text-xs text-slate-500">{config?.memory?.enabled ? "Conversation memory is enabled" : "Memory disabled"}</p></header>
         <MessageThread loading={loading} messages={messages} onCartAction={sendCartAction} />
         {error && <p className="px-4 pb-2 text-sm text-rose-700" role="alert">{error}</p>}
-        <ChatComposer loading={loading} onSend={sendMessage} />
+        <SnackPreferencePicker loading={loading} onRecommend={sendRecommendation} preferences={preferences} setPreferences={setPreferences} />
+        <ChatComposer loading={loading} onSend={sendWithPreferences} />
       </section>
     </main>
   );

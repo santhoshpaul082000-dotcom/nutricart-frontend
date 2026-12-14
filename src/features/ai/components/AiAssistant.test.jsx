@@ -79,7 +79,7 @@ describe("AI assistant surfaces", () => {
 
     expect(await screen.findByText("One match found.")).toBeInTheDocument();
     expect(screen.getByText("Server product")).toBeInTheDocument();
-    expect(screen.getByText(/DEMO DATA ONLY: synthetic/)).toBeInTheDocument();
+    expect(screen.getByText(/Allergens: Allergen information is unavailable and unverified\./)).toBeInTheDocument();
     expect(screen.queryByText("Suggested products")).not.toBeInTheDocument();
   });
 

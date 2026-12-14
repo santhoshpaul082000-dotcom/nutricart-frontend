@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useCart, useClearCart, useRemoveCartItem, useUpdateCartItem } from "../hooks/useCart.js";
+import { CartNutritionDashboard } from "../components/CartNutritionDashboard.jsx";
 
 function money(amountMinor, currency) {
   if (!Number.isSafeInteger(amountMinor) || !currency) return "Price unavailable";
@@ -21,6 +22,13 @@ const availabilityLabels = {
   seller_unavailable: "Seller unavailable",
 };
 
+function CartProductImage({ image, name }) {
+  const [failed, setFailed] = useState(false);
+  return <div className="grid h-24 w-24 shrink-0 place-items-center overflow-hidden rounded-xl bg-emerald-50 sm:h-28 sm:w-28">
+    {image && !failed ? <img alt={image.altText || name || "Product"} className="h-full w-full rounded-xl object-contain" loading="lazy" onError={() => setFailed(true)} src={image.url} /> : <span aria-label={`Image unavailable for ${name || "product"}`} className="text-3xl" role="img">🌱</span>}
+  </div>;
+}
+
 export function CartPage() {
   const cartQuery = useCart();
   const update = useUpdateCartItem();
@@ -30,6 +38,23 @@ export function CartPage() {
   const [message, setMessage] = useState("");
   const anyMutationPending = update.isPending || remove.isPending || clear.isPending;
   const cart = cartQuery.data;
+  let displayedItems = cart?.items || [];
+  if (clear.isPending) displayedItems = [];
+  if (remove.isPending) displayedItems = displayedItems.filter((item) => item.itemId !== remove.variables);
+  if (update.isPending && Number.isSafeInteger(update.variables?.body?.quantity)) {
+    displayedItems = displayedItems.map((item) => item.itemId === update.variables.itemId
+      ? { ...item, quantity: update.variables.body.quantity }
+      : item);
+  }
+  const previewingCart = clear.isPending || remove.isPending || (update.isPending && Number.isSafeInteger(update.variables?.body?.quantity));
+  const computedCurrencySubtotals = displayedItems.reduce((totals, item) => {
+    const pricing = item.currentPricing;
+    if (item.availabilityStatus !== "available" || !pricing || !/^[A-Z]{3}$/.test(pricing.currency || "") || !Number.isSafeInteger(pricing.effectivePriceMinor)) return totals;
+    const lineTotal = pricing.effectivePriceMinor * item.quantity;
+    if (Number.isSafeInteger(lineTotal)) totals[pricing.currency] = (totals[pricing.currency] || 0) + lineTotal;
+    return totals;
+  }, {});
+  const currencySubtotals = previewingCart ? computedCurrencySubtotals : (cart?.currencySubtotals || computedCurrencySubtotals);
 
   const updateQuantity = (item, quantity) => {
     if (!Number.isSafeInteger(quantity) || quantity < 1) return;
@@ -50,7 +75,7 @@ export function CartPage() {
   };
 
   return (
-    <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
+    <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
         <div><p className="text-sm font-semibold uppercase tracking-wide text-emerald-800">Buyer</p><h1 className="mt-1 text-3xl font-bold">Your cart</h1></div>
         <Link className="text-sm font-semibold text-emerald-800 hover:underline" to="/buyer">Continue shopping</Link>
@@ -61,25 +86,32 @@ export function CartPage() {
       {update.isError && !message && <p className="mb-4 text-sm text-rose-700" role="alert">{update.error.message}</p>}
       {remove.isError && <p className="mb-4 text-sm text-rose-700" role="alert">{remove.error.message}</p>}
       {clear.isError && <p className="mb-4 text-sm text-rose-700" role="alert">{clear.error.message}</p>}
-      {cartQuery.isSuccess && cart.items.length === 0 && (
+      {cartQuery.isSuccess && displayedItems.length === 0 && (
         <section className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
           <h2 className="text-xl font-semibold">Your cart is empty</h2>
           <p className="mt-2 text-slate-600">Browse the marketplace and add products you like.</p>
           <Link className="mt-5 inline-flex rounded-lg bg-emerald-700 px-4 py-2 font-semibold text-white" to="/buyer">Browse products</Link>
         </section>
       )}
-      {cartQuery.isSuccess && cart.items.length > 0 && (
-        <div className="grid gap-6 lg:grid-cols-[1fr_18rem]">
-          <section aria-label="Cart items" className="space-y-4">
-            {cart.items.map((item) => {
+      {cartQuery.isSuccess && displayedItems.length > 0 && (
+        <>
+        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(19rem,22rem)] lg:gap-6">
+          <section aria-label="Cart items" className="order-1 space-y-3">
+            {displayedItems.map((item) => {
               const unavailable = item.availabilityStatus !== "available";
               const price = item.currentPricing;
+              const lineTotal = price && Number.isSafeInteger(price.effectivePriceMinor * item.quantity) ? price.effectivePriceMinor * item.quantity : null;
+              const image = item.product?.images?.find((entry) => typeof entry?.url === "string" && /^https?:\/\//i.test(entry.url));
               return (
-                <article className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm" key={item.itemId}>
-                  <div className="flex flex-col gap-4 sm:flex-row sm:justify-between">
-                    <div>
-                      <h2 className="font-semibold text-slate-900">{item.product?.name || "Product unavailable"}</h2>
-                      <p className="mt-1 text-sm text-slate-600">{item.variant?.name || "Variant"}{item.seller?.companyName ? ` · ${item.seller.companyName}` : ""}</p>
+                <article className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4" key={item.itemId}>
+                  <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+                    <div className="flex min-w-0 flex-1 gap-4">
+                      <CartProductImage image={image} name={item.product?.name} />
+                      <div className="min-w-0">
+                        <h2 className="font-semibold text-slate-900">{item.product?.name || "Product unavailable"}</h2>
+                        <p className="mt-1 text-xs font-medium text-slate-500">{item.product?.brand && item.product.brand !== "Unbranded" ? item.product.brand : "Generic food listing"}</p>
+                        <p className="mt-1 text-sm text-slate-600">{item.seller?.companyName || "Seller unavailable"}</p>
+                        <p className="mt-1 text-sm text-slate-500">{item.variant?.name || "Variant"}</p>
                       {price && <p className="mt-3 text-sm text-slate-700">
                         {price.discountMinor > 0 && <><del className="mr-2 text-slate-500">{money(price.originalPriceMinor, price.currency)}</del><span className="sr-only">Discounted price </span></>}
                         {money(price.effectivePriceMinor, price.currency)} each
@@ -99,8 +131,9 @@ export function CartPage() {
                         </p>
                       )}
                     </div>
-                    <div className="flex min-w-44 flex-col items-start gap-3 sm:items-end">
-                      {price && <p className="font-semibold tabular-nums">{money(price.lineTotalMinor, price.currency)}</p>}
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3 sm:min-w-48 sm:flex-col sm:items-end sm:justify-center sm:border-l sm:border-t-0 sm:pl-5 sm:pt-0">
+                      {lineTotal !== null && price && <p className="font-semibold tabular-nums text-slate-900">Subtotal {money(lineTotal, price.currency)}</p>}
                       <div className="flex items-center gap-2" aria-label={`Quantity for ${item.product?.name || "item"}`}>
                         <button aria-label={`Decrease quantity for ${item.product?.name || "item"}`} className="h-9 w-9 rounded-md border border-slate-300 disabled:opacity-50" disabled={anyMutationPending || item.quantity <= 1} onClick={() => updateQuantity(item, item.quantity - 1)} type="button">−</button>
                         <span className="min-w-8 text-center tabular-nums">{item.quantity}</span>
@@ -113,21 +146,25 @@ export function CartPage() {
               );
             })}
           </section>
-          <aside className="h-fit rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <h2 className="text-lg font-semibold">Subtotal by currency</h2>
-            <p className="mt-1 text-xs text-slate-600">Current product prices. Checkout will calculate the final payment currency.</p>
-            <dl className="mt-4 space-y-3">
-              {Object.entries(cart.currencySubtotals).map(([currency, amount]) => (
-                <div className="flex justify-between gap-3" key={currency}><dt>{currency}</dt><dd className="font-semibold tabular-nums">{money(amount, currency)}</dd></div>
-              ))}
-              {Object.keys(cart.currencySubtotals).length === 0 && <p className="text-sm text-slate-600">No currently available items contribute to the subtotal.</p>}
-            </dl>
-            {cart.items.every((item) => item.availabilityStatus === "available" && !item.priceChanged) && (
-              <Link className="mt-5 block w-full rounded-lg bg-emerald-700 px-4 py-2 text-center font-semibold text-white hover:bg-emerald-800" to="/buyer/checkout">Continue to checkout</Link>
-            )}
-            <button className="mt-5 w-full rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50" disabled={anyMutationPending} onClick={() => setConfirmClear(true)} type="button">Clear cart</button>
+          <aside aria-label="Nutrition and checkout summary" className="order-2 flex min-w-0 flex-col gap-4 self-start lg:sticky lg:top-20">
+            <CartNutritionDashboard className="order-2 mb-0 lg:order-1" items={displayedItems} />
+            <section className="order-1 rounded-xl border border-slate-200 bg-white p-5 shadow-sm lg:order-2">
+              <h2 className="text-lg font-semibold">Subtotal by currency</h2>
+              <p className="mt-1 text-xs text-slate-600">Current product prices. Checkout will calculate the final payment currency.</p>
+              <dl className="mt-4 space-y-3">
+                {Object.entries(currencySubtotals).map(([currency, amount]) => (
+                  <div className="flex justify-between gap-3" key={currency}><dt>{currency}</dt><dd className="font-semibold tabular-nums">{money(amount, currency)}</dd></div>
+                ))}
+                {Object.keys(currencySubtotals).length === 0 && <p className="text-sm text-slate-600">No currently available items contribute to the subtotal.</p>}
+              </dl>
+              {cart.items.every((item) => item.availabilityStatus === "available" && !item.priceChanged) && (
+                <Link className="mt-5 block w-full rounded-lg bg-emerald-700 px-4 py-2 text-center font-semibold text-white hover:bg-emerald-800" to="/buyer/checkout">Continue to checkout</Link>
+              )}
+              <button className="mt-5 w-full rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50" disabled={anyMutationPending} onClick={() => setConfirmClear(true)} type="button">Clear cart</button>
+            </section>
           </aside>
         </div>
+        </>
       )}
       {confirmClear && (
         <div aria-labelledby="clear-cart-title" aria-modal="true" className="fixed inset-0 z-10 grid place-items-center bg-slate-950/40 p-4" role="dialog">

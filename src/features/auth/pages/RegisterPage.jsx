@@ -85,6 +85,7 @@ export function RegisterPage() {
                 <label htmlFor="reg-name" className="block text-sm font-medium text-slate-700">Display name</label>
                 <input
                   id="reg-name"
+                  placeholder="Enter your display name"
                   type="text"
                   required
                   value={displayName}
@@ -96,6 +97,7 @@ export function RegisterPage() {
                 <label htmlFor="reg-email" className="block text-sm font-medium text-slate-700">Email</label>
                 <input
                   id="reg-email"
+                  placeholder="Enter your email address"
                   type="email"
                   required
                   value={email}
@@ -107,6 +109,7 @@ export function RegisterPage() {
                 <label htmlFor="reg-password" className="block text-sm font-medium text-slate-700">Password</label>
                 <input
                   id="reg-password"
+                  placeholder="Create a password"
                   type="password"
                   required
                   minLength={12}
